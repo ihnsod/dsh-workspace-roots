@@ -123,6 +123,14 @@ test('apply registers both slots with usable descriptors', () => {
     const cellKey = descriptor.id ?? descriptor.key
     assert.equal(typeof cellKey, 'string')
     if (descriptor.order !== undefined) assert.equal(typeof descriptor.order, 'number')
+    // `label` may be a thunk, and a consumer that reads it must not throw: a
+    // reference to an undefined helper here only shows up when the host renders
+    // the slot, which no other test would catch.
+    if (descriptor.label !== undefined) {
+      const value = typeof descriptor.label === 'function' ? descriptor.label() : descriptor.label
+      assert.equal(typeof value, 'string')
+      assert.ok(value.length > 0, 'a slot label must not be empty')
+    }
   }
 })
 

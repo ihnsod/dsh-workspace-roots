@@ -19,10 +19,18 @@ DSH 里一个工作区就是一个目录。这个插件再加上几个：面板�
 - **不把**关联目录加进文件树、`@` 菜单，也不影响 `AGENTS.md` 与 skill 的发现——那些仍然以工作区根为准。
 - **不影响** Windows 的进程权限：那里只有 harness 的文件工具认额外可写根。
 
-## 环境要求
+## 环境依赖与限制
 
-- DeepSeek Harness `^0.3.0-rc.1`，写在 `engines.dsh` 里。更高的次版本会被明确拒绝加载，而不是半残地跑起来。
-- Node.js ≥ 20。
+| 依赖 | 说明 |
+| --- | --- |
+| DeepSeek Harness | `^0.3.0-rc.1`，写在 `engines.dsh`。更高的次版本会被**故意拒绝**：插件依赖 `sandboxPolicy.registerWritableRoot`，接缝变了还强行加载只会静默出错。 |
+| Node.js | ≥ 20（宿主侧只用到 `node:fs`、`node:fs/promises`、`node:crypto`、`node:os`、`node:path`、`node:child_process` 和 `AbortController`）。 |
+| 运行期服务 | `sandboxPolicy`（必需，缺了插件保持惰性）、`webServer`（HTTP 路由）、`systemPrompt`（模型可见清单）、`workspaceRegistry`（保存时的归属校验与标题）。在组合层面都是可选项，缺哪个只关掉对应功能。 |
+| 平台 | 在 macOS 上验证过。Linux 与 Windows 走同一套代码路径，但没有端到端跑过。**Windows 上只有 harness 的文件工具**认额外可写根——进程权限不变，这是 DSH 自身的行为，不是本插件造成的。 |
+| 文件夹选择器 | 有 native 选择器时，「添加文件夹」调起系统对话框。只有 `browse` 后端的组合没有系统对话框，这一行会变成绝对路径输入框；此时选择器路由返回 `409`。 |
+| 存储 | `<DSH_HOME>/storages/workspace-roots/<sha256(工作区).slice(0,32)>.json`，`DSH_HOME` 默认 `~/.dsh`。每个工作区一个文件，经临时文件 + rename 落盘。 |
+| 网络 | 插件不发起任何对外请求。 |
+| 权限 | 不以 root 运行，安装时不执行任何构建脚本。 |
 
 ## 安装
 
@@ -49,13 +57,22 @@ plugin_manager install_bundle target: dsh-workspace-roots
 
 ## 存储
 
-每个工作区一个 JSON 文件，放在 `<DSH_HOME>/storages/workspace-roots/`，文件内带 schema 版本。读到更高版本的 schema 会拒绝加载而不是强行解读，所以降级不会悄悄写坏数据。
+每个工作区一个 JSON 文件，放在 `<DSH_HOME>/storages/workspace-roots/`，文件内带 schema 版本。读到更高版本的 schema 会同时拒绝读取和写入，所以降级既不能强行解读、也不能覆盖它。
 
 ## 验证状态
 
-由 `node --test test/host.test.mjs test/client.test.mjs` 覆盖，共 18 条断言：授权注册、跳过不存在的目录、schema 拒绝、系统选择器路径、工作区菜单项、对话框的保存 / 取消 / 点击外部行为。
+行为由 `node --test test/host.test.mjs test/client.test.mjs` 覆盖，共 24 条断言：授权注册、跳过不存在的目录、schema 拒绝、系统选择器路径、工作区菜单项、对话框的保存 / 取消 / 点击外部行为、目录消失后被剔除出模型可见清单、更高版本 store 在保存后原样保留、格式错误的 `folders` 被拒绝、同一工作区的不同写法落到同一份存储。
 
-**尚未端到端验证**：在真实 `workspace-write` 会话里往关联目录写文件。这一步跑通之前，写入路径都算未证明。
+只有真实沙箱才能证明的四条路径，已于 2026-12-14 在 macOS 上用一次性 profile 跑通（`dsh headless`，策略 `workspace-write`，工作区外挂一个关联目录）：
+
+| 检查 | 结果 |
+| --- | --- |
+| `write` 工具写入关联目录 | 写入 `from-write.txt`（`write-ok`） |
+| `bash` 写入关联目录 | 写入 `from-bash.txt`（`bash-ok`） |
+| 另一个工作区写它的关联目录 | 被拒绝（`Operation not permitted`，未产生文件） |
+| 从列表移除后再写同一目录 | 被拒绝（`Operation not permitted`，未产生文件） |
+
+**仍未验证**：在会话运行期间撤销目录。路由会对活跃会话重新同步，释放逻辑也有单元测试覆盖，但没有用交互式会话实际走过一遍。
 
 ## 许可证
 

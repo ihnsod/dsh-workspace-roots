@@ -6,7 +6,7 @@
  * Run: node --test test/host.test.mjs
  */
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readdir, readFile, realpath, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -218,7 +218,9 @@ test('refuses to read a store written by a newer schema', async () => {
   await writeFile(target, JSON.stringify(doc), 'utf8')
 
   const read = await call(f.route.handler, 'GET', `/workspace-roots?workspace=${encodeURIComponent(workspace)}`)
-  assert.equal(read.status, 400)
+  // A store we cannot read is our failure, not a malformed request: the caller
+  // cannot fix it by changing the request.
+  assert.equal(read.status, 500)
   assert.match(String(read.body.error), /schema 99/)
 })
 
@@ -248,12 +250,38 @@ test('the model-facing context lists each attached path', async () => {
   const folderPath = await folder('shared-lib')
   await call(f.route.handler, 'POST', '/workspace-roots', { workspace, folders: [{ path: folderPath }] })
 
-  const text = f.contextText({ session: sessionFor(workspace) })
+  // The prompt follows what the session was granted, so the session must have
+  // gone through agent/created first — that is the only path that grants.
+  const session = sessionFor(workspace)
+  await f.fire('agent/created', { agent: { session } })
+  const text = f.contextText({ session })
   assert.match(text, /Linked folders/)
   assert.ok(text.includes(`- ${folderPath}`), 'each path is listed verbatim')
   assert.equal(/alias/i.test(text), false, 'the prompt must not mention aliases')
-  // A session in an unrelated workspace must see nothing.
-  assert.equal(f.contextText({ session: sessionFor(join(home, 'elsewhere')) }), '')
+  // A session that was never granted anything must see nothing.
+  assert.equal(f.contextText({ session: sessionFor(join(home, 'elsewhere'), 'session-2') }), '')
+})
+
+test('a folder that vanished leaves the prompt once it is pruned', async () => {
+  const f = fakeContext()
+  apply(f.ctx)
+  const workspace = await workspaceDir('ws-context-prune')
+  const kept = await folder('prune-kept')
+  const doomed = await folder('prune-doomed')
+  await call(f.route.handler, 'POST', '/workspace-roots', { workspace, folders: [{ path: kept }, { path: doomed }] })
+
+  const session = sessionFor(workspace)
+  await f.fire('agent/created', { agent: { session } })
+  assert.ok(f.contextText({ session }).includes(doomed), 'granted before the folder vanishes')
+
+  await rm(doomed, { recursive: true, force: true })
+  // The rate limit on pruning is 2s of wall clock; step past it.
+  await new Promise((resolve) => setTimeout(resolve, 2100))
+  await f.fire('agent/pre-step', { session }, async () => ({ kind: 'continue' }))
+
+  const text = f.contextText({ session })
+  assert.ok(text.includes(kept), 'the surviving folder stays')
+  assert.equal(text.includes(doomed), false, 'a pruned folder must not stay in the prompt')
 })
 
 test('teardown releases every registration it made', async () => {
@@ -302,12 +330,92 @@ test('the add button asks the host dialog and never takes a typed path', async (
   // Without a native dialog the route must say so instead of inventing a path.
   f.services.directoryPicker.capability = () => ({ kind: 'browse', list: async () => ({}), createDirectory: async () => '' })
   const refused = await call(f.route.handler, 'POST', '/workspace-roots/pick')
-  assert.equal(refused.status, 400)
-  assert.match(String(refused.body.error), /选择器/)
+  // A missing dialog is a property of this composition, not a bad request.
+  assert.equal(refused.status, 409)
+  assert.match(String(refused.body.error), /no native folder chooser/)
 
   // The list route reports the capability so the client can decide what to show.
   const workspace = await workspaceDir('ws-picker')
   const list = await call(f.route.handler, 'GET', `/workspace-roots?workspace=${encodeURIComponent(workspace)}`)
   assert.equal(list.status, 200)
   assert.equal(list.body.picker, 'browse')
+})
+
+test('a save never replaces a store from a newer schema', async () => {
+  const f = fakeContext()
+  apply(f.ctx)
+  const workspace = await workspaceDir('ws-newer')
+  const folderPath = await folder('newer-one')
+  await call(f.route.handler, 'POST', '/workspace-roots', { workspace, folders: [{ path: folderPath }] })
+
+  const storeDir = join(home, 'storages', 'workspace-roots')
+  let target
+  for (const name of await readdir(storeDir)) {
+    const candidate = join(storeDir, name)
+    if (JSON.parse(await readFile(candidate, 'utf8')).workspace === workspace) target = candidate
+  }
+  assert.ok(target)
+  const doc = JSON.parse(await readFile(target, 'utf8'))
+  doc.version = 99
+  doc.folders = [{ path: folderPath }, { path: '/from-the-future' }]
+  await writeFile(target, JSON.stringify(doc), 'utf8')
+  const before = await readFile(target, 'utf8')
+
+  const saved = await call(f.route.handler, 'POST', '/workspace-roots', { workspace, folders: [] })
+  assert.equal(saved.status, 500, 'reading and writing must refuse the same store')
+  assert.equal(await readFile(target, 'utf8'), before, 'the newer store must survive untouched')
+})
+
+test('a malformed folders field is refused instead of clearing the list', async () => {
+  const f = fakeContext()
+  apply(f.ctx)
+  const workspace = await workspaceDir('ws-malformed')
+  const folderPath = await folder('malformed-one')
+  await call(f.route.handler, 'POST', '/workspace-roots', { workspace, folders: [{ path: folderPath }] })
+
+  for (const folders of ['oops', 42, null, {}]) {
+    const saved = await call(f.route.handler, 'POST', '/workspace-roots', { workspace, folders })
+    assert.equal(saved.status, 400, `folders=${JSON.stringify(folders)} must be a bad request`)
+  }
+  const list = await call(f.route.handler, 'GET', `/workspace-roots?workspace=${encodeURIComponent(workspace)}`)
+  assert.equal(list.body.folders.length, 1, 'the existing entry must survive every refused save')
+})
+
+test('a null body is a bad request, not a server fault', async () => {
+  const f = fakeContext()
+  apply(f.ctx)
+  const workspace = await workspaceDir('ws-nullbody')
+  const sent = await call(f.route.handler, 'POST', '/workspace-roots', null)
+  assert.equal(sent.status, 400)
+})
+
+test('refuses to grant the filesystem root', async () => {
+  const f = fakeContext()
+  apply(f.ctx)
+  const workspace = await workspaceDir('ws-root')
+  const saved = await call(f.route.handler, 'POST', '/workspace-roots', { workspace, folders: [{ path: '/' }] })
+  assert.equal(saved.status, 400)
+  assert.match(String(saved.body.error), /filesystem root/)
+})
+
+test('the same workspace is one store whichever spelling arrives', async () => {
+  const f = fakeContext()
+  apply(f.ctx)
+  const workspace = await workspaceDir('ws-canonical')
+  const folderPath = await folder('canonical-one')
+  f.services.workspaceRegistry.resolveByPath = async (path) => ({ path: await realpath(path) })
+
+  // Saved through a spelling the registry canonicalises...
+  const saved = await call(f.route.handler, 'POST', '/workspace-roots', {
+    workspace: `${workspace}/`,
+    folders: [{ path: folderPath }],
+  })
+  assert.equal(saved.status, 200, JSON.stringify(saved.body))
+
+  // ...and read back through the raw cwd a session carries.
+  const granted = await f.fire('agent/created', { agent: { session: sessionFor(workspace) } })
+  assert.ok(
+    f.granted.some((row) => row.directory === folderPath),
+    'the grant must follow the canonical workspace, not the raw cwd',
+  )
 })
