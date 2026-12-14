@@ -440,8 +440,14 @@ function start(ctx) {
 
   // ------------------------------------------------------- model context
   ctx.inject(['systemPrompt'], (scope) => {
-    scope.effect(() =>
-      scope.systemPrompt.context({
+    scope.effect(() => {
+      if (typeof scope.systemPrompt?.context !== 'function') {
+        // A renamed seam must say so: silently dropping the section would leave
+        // the model unaware of directories the tools can still reach.
+        log(ctx, 'error', 'systemPrompt.context is unavailable; the model will not be told about attached folders')
+        return () => {}
+      }
+      return scope.systemPrompt.context({
         name: CONTEXT_NAME,
         order: CONTEXT_ORDER,
         text: (assembly) => {
@@ -462,14 +468,18 @@ function start(ctx) {
             ...rows,
           ].join('\n')
         },
-      }),
-    )
+      })
+    })
   })
 
   // ------------------------------------------------------------- routes
   ctx.inject(['webServer'], (scope) => {
-    scope.effect(() =>
-      scope.webServer.register({
+    scope.effect(() => {
+      if (typeof scope.webServer?.register !== 'function') {
+        log(ctx, 'error', 'webServer.register is unavailable; the dialog cannot load or save folders')
+        return () => {}
+      }
+      return scope.webServer.register({
         kind: 'prefix',
         path: ROUTE,
         auth: 'required',
@@ -587,8 +597,8 @@ function start(ctx) {
             return send(status, { error: String(error?.message ?? error) })
           }
         },
-      }),
-    )
+      })
+    })
   })
 
   // ------------------------------------------------------------- hydrate

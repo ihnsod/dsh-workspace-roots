@@ -23,7 +23,7 @@ DSH 里一个工作区就是一个目录。这个插件再加上几个：面板�
 
 | 依赖 | 说明 |
 | --- | --- |
-| DeepSeek Harness | `^0.3.0-rc.1`，写在 `engines.dsh`。更高的次版本会被**故意拒绝**：插件依赖 `sandboxPolicy.registerWritableRoot`，接缝变了还强行加载只会静默出错。 |
+| DeepSeek Harness | `^0.3.0-rc.1`，写在 `engines.dsh`，具体窗口与更高次版本的行为见[版本兼容](#版本兼容)。 |
 | Node.js | ≥ 20（宿主侧只用到 `node:fs`、`node:fs/promises`、`node:crypto`、`node:os`、`node:path`、`node:child_process` 和 `AbortController`）。 |
 | 运行期服务 | `sandboxPolicy`（必需，缺了插件保持惰性）、`webServer`（HTTP 路由）、`systemPrompt`（模型可见清单）、`workspaceRegistry`（保存时的归属校验与标题）。在组合层面都是可选项，缺哪个只关掉对应功能。 |
 | 平台 | 在 macOS 上验证过。Linux 与 Windows 走同一套代码路径，但没有端到端跑过。**Windows 上只有 harness 的文件工具**认额外可写根——进程权限不变，这是 DSH 自身的行为，不是本插件造成的。 |
@@ -31,6 +31,22 @@ DSH 里一个工作区就是一个目录。这个插件再加上几个：面板�
 | 存储 | `<DSH_HOME>/storages/workspace-roots/<sha256(工作区).slice(0,32)>.json`，`DSH_HOME` 默认 `~/.dsh`。每个工作区一个文件，经临时文件 + rename 落盘。 |
 | 网络 | 插件不发起任何对外请求。 |
 | 权限 | 不以 root 运行，安装时不执行任何构建脚本。 |
+
+## 版本兼容
+
+`engines.dsh` 声明了这份代码写就时的 DSH 窗口：`^0.3.0-rc.1`。用 DSH 自己的解析函数验证，含义是：
+
+| DSH 版本 | 结果 |
+| --- | --- |
+| `0.3.0-rc.1` … 任意 `0.3.x` | 加载 |
+| `0.4.0-rc.1` 及更高次版本 | 加载时被拒绝，并给出未满足要求的说明 |
+| 低于 `0.3.0-rc.1` | 拒绝 |
+
+窗口是刻意收窄的。本插件依赖四个接缝——`sandboxPolicy.registerWritableRoot`、`systemPrompt.context`、`webServer.register`，以及客户端的 `slots`——而 DSH 的次版本升级可能改掉其中任何一个。接缝变了还照常加载，不会在调用点报错；它会**什么都不授权**，目录列表悄悄失效，这比拒绝启动更糟。
+
+要在更高的次版本上使用：先验证四个接缝，再放宽范围并发版。实在要跑，DSH 允许对某一个精确的插件版本放行（`dsh plugin allow-version` 或插件管理器），每次放行都会被记录。
+
+除版本门槛之外，插件启动时会逐个检查接缝，缺哪一个就打一行明确的错误日志——API 改名会以消息的形式暴露，而不是无声失效。
 
 ## 安装
 

@@ -23,7 +23,7 @@ A workspace in DSH is one directory. This plugin adds more: the panel lists the 
 
 | Requirement | Detail |
 | --- | --- |
-| DeepSeek Harness | `^0.3.0-rc.1`, declared in `engines.dsh`. A newer minor release is refused on purpose: the plugin depends on `sandboxPolicy.registerWritableRoot`, and loading it against a changed seam would fail silently. |
+| DeepSeek Harness | `^0.3.0-rc.1`, declared in `engines.dsh` — see [Version compatibility](#version-compatibility) for the exact window and what a newer minor does. |
 | Node.js | ≥ 20 (the host half uses only `node:fs`, `node:fs/promises`, `node:crypto`, `node:os`, `node:path`, `node:child_process` and `AbortController`). |
 | Runtime services | `sandboxPolicy` (required — the plugin stays inert without it), `webServer` (the HTTP route), `systemPrompt` (the model-facing list), `workspaceRegistry` (the save guard and titles). Each is optional at composition level: a missing one disables only that part. |
 | Platform | Verified on macOS. Linux and Windows share the same code paths but have not been run end to end. On **Windows only the harness file tools** honour extra roots — process permissions are unchanged by DSH itself, not by this plugin. |
@@ -31,6 +31,22 @@ A workspace in DSH is one directory. This plugin adds more: the panel lists the 
 | Storage | `<DSH_HOME>/storages/workspace-roots/<sha256(workspace).slice(0,32)>.json`; `DSH_HOME` defaults to `~/.dsh`. One file per workspace, written through a temp file and a rename. |
 | Network | The plugin makes no outbound request. |
 | Permissions | Nothing runs as root and no build script executes on install. |
+
+## Version compatibility
+
+`engines.dsh` declares the DSH window this build was written against: `^0.3.0-rc.1`. Checked with DSH's own resolver, that means:
+
+| DSH version | Result |
+| --- | --- |
+| `0.3.0-rc.1` … any `0.3.x` | loads |
+| `0.4.0-rc.1` and newer minor | refused at load, with a message naming the unmet requirement |
+| older than `0.3.0-rc.1` | refused |
+
+The window is deliberately narrow. This plugin depends on four seams — `sandboxPolicy.registerWritableRoot`, `systemPrompt.context`, `webServer.register`, and the client `slots` — and a minor DSH release may change any of them. Loading against a changed seam does not fail loudly at the call site; it grants nothing and the folder list quietly stops mattering, which is worse than refusing to start.
+
+To run across a newer minor, verify the seams first, then widen the range and release. If you must run it anyway, DSH can be told to accept the risk for one exact plugin version with `dsh plugin allow-version` (or the plugin manager), and every use of that override is recorded.
+
+Beyond the version gate, the plugin checks each seam at startup and logs one error line naming the part that is missing, so a renamed API shows up as a message rather than as silence.
 
 ## Install
 
