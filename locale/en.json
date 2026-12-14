@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Workspace roots",
+    "description": "Attach extra directories to a workspace as writable roots. They carry the same read, write and command permissions as the workspace root, and the agent sees each one by absolute path. Nothing is intercepted or replaced: roots are registered through the harness's own per-session writable-root seam, so a read-only session stays read-only and uninstalling restores the stock behaviour."
+  }
+}

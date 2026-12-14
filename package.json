@@ -1,0 +1,51 @@
+{
+  "name": "dsh-workspace-roots",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Attach extra directories to a DSH workspace as writable roots, edited from the workspace menu or the composer.",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "engines": {
+    "dsh": "^0.3.0-rc.1",
+    "node": ">=20"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "icon-180.png",
+    "README.md",
+    "docs/preview.png"
+  ],
+  "license": "MIT",
+  "author": "ihnsod",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "workspace",
+    "writable-roots"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ihnsod/dsh-workspace-roots.git"
+  },
+  "homepage": "https://github.com/ihnsod/dsh-workspace-roots#readme",
+  "bugs": {
+    "url": "https://github.com/ihnsod/dsh-workspace-roots/issues"
+  }
+}

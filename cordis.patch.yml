@@ -1,0 +1,9 @@
+# workspace-roots bundle patch.
+#
+# One row owns both halves. The host half registers extra writable roots for a
+# session through ctx.sandboxPolicy.registerWritableRoot(); the client half is
+# the panel that edits the list. Nothing here disables or replaces a shipped
+# row, so uninstalling the bundle restores the stock behaviour exactly.
+- insert:
+    - id: workspace-roots
+      name: 'dsh-workspace-roots'
