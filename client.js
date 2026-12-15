@@ -148,7 +148,7 @@ window.__ModuleLoader__.load({
           viewBox: '0 0 16 16',
           fill: 'none',
           stroke: 'currentColor',
-          strokeWidth: 1.4,
+          strokeWidth: 1.3,
           strokeLinecap: 'round',
           strokeLinejoin: 'round',
           'aria-hidden': 'true',
@@ -169,7 +169,7 @@ window.__ModuleLoader__.load({
           viewBox: '5.2 2.9 6.1 10.2',
           fill: 'none',
           stroke: 'currentColor',
-          strokeWidth: 1.6,
+          strokeWidth: 1.3,
           strokeLinecap: 'round',
           strokeLinejoin: 'round',
           'aria-hidden': 'true',
@@ -259,8 +259,11 @@ window.__ModuleLoader__.load({
             borderRadius: 8,
             border: `1px solid ${props.active ? T.border : 'transparent'}`,
             background,
-            color: props.disabled ? T.inkSoft : T.ink,
-            fontSize: 12,
+            // The shipped pills beside this one use the secondary ink at 13px; the
+            // primary ink at 12px read as heavier and darker than its neighbours.
+            color: T.inkSoft,
+            opacity: props.disabled ? 0.6 : 1,
+            fontSize: 13,
             lineHeight: 1,
             cursor: props.disabled ? 'default' : 'pointer',
             whiteSpace: 'nowrap',
@@ -281,7 +284,6 @@ window.__ModuleLoader__.load({
                   style: {
                     display: 'inline-flex',
                     color: 'currentColor',
-                    opacity: 0.75,
                     // Right when closed, up when the panel is open.
                     transform: props.active ? 'rotate(-90deg)' : 'none',
                     transition: 'transform 150ms ease',
