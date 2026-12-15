@@ -264,6 +264,9 @@ window.__ModuleLoader__.load({
             color: T.inkSoft,
             opacity: props.disabled ? 0.6 : 1,
             fontSize: 13,
+            // 500 is the weight the pill beside it uses; 400 read as too thin
+            // against the same ink.
+            fontWeight: 500,
             lineHeight: 1,
             cursor: props.disabled ? 'default' : 'pointer',
             whiteSpace: 'nowrap',
